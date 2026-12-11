@@ -1,7 +1,12 @@
 {
   "addons": {
     "mcp-session-sync@jasonwaters.dev": {
-      "updates": []
+      "updates": [
+        {
+          "version": "0.1.6",
+          "update_link": "https://github.com/jasonwaters/mcp-session-sync/releases/download/v0.1.6/8be2551e826d453c9b07-0.1.6.xpi"
+        }
+      ]
     }
   }
 }
