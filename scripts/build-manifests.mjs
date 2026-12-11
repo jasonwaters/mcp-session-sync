@@ -41,6 +41,10 @@ const baseManifest = {
     48: "icons/icon-48.png",
     128: "icons/icon-128.png",
   },
+  options_ui: {
+    page: "index.html?view=settings",
+    open_in_tab: true,
+  },
   permissions: ["cookies", "storage", "activeTab", "scripting"],
   // Covers retail cookie domains plus user-configured self-hosted HTTPS MCP endpoints.
   host_permissions: ["https://*/*"],

@@ -28,7 +28,7 @@ interface SettingsViewProps {
   config: ExtensionConfig;
   initialProvider?: ProviderId;
   onConfigSaved: (next: ExtensionConfig) => void;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 export function SettingsView({
@@ -122,10 +122,16 @@ export function SettingsView({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back
-        </Button>
+        {onBack ? (
+          <Button variant="ghost" size="sm" onClick={onBack}>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back
+          </Button>
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">
+            Settings
+          </span>
+        )}
         <div className="flex items-center gap-1">
           <Button variant="outline" size="sm" onClick={handleCopySetup}>
             {copied ? (

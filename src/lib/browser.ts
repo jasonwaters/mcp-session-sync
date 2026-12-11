@@ -18,7 +18,10 @@ interface WebExtensionAPI {
     getAll(details: { domain: string }): Promise<BrowserCookie[]>;
   };
   tabs: {
-    query(queryInfo: { active: boolean; currentWindow: boolean }): Promise<BrowserTab[]>;
+    query(queryInfo: {
+      active: boolean;
+      currentWindow: boolean;
+    }): Promise<BrowserTab[]>;
     create(createProperties: { url: string }): Promise<BrowserTab>;
   };
   storage: {
@@ -26,6 +29,9 @@ interface WebExtensionAPI {
       get(keys: string | string[]): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
     };
+  };
+  runtime?: {
+    getURL(path: string): string;
   };
   scripting?: {
     executeScript<T>(injection: {
@@ -42,13 +48,18 @@ function getExtensionAPI(): WebExtensionAPI {
   };
   const api = g.browser ?? g.chrome;
   if (!api) {
-    throw new Error("WebExtension API is unavailable outside a browser extension context");
+    throw new Error(
+      "WebExtension API is unavailable outside a browser extension context"
+    );
   }
   return api;
 }
 
 export async function getActiveTab(): Promise<BrowserTab | null> {
-  const tabs = await getExtensionAPI().tabs.query({ active: true, currentWindow: true });
+  const tabs = await getExtensionAPI().tabs.query({
+    active: true,
+    currentWindow: true,
+  });
   return tabs[0] ?? null;
 }
 
@@ -56,11 +67,30 @@ export async function openTab(url: string): Promise<void> {
   await getExtensionAPI().tabs.create({ url });
 }
 
-export async function getCookiesForDomain(domain: string): Promise<BrowserCookie[]> {
+export async function openSettingsTab(providerId?: string): Promise<boolean> {
+  const api = getExtensionAPI();
+  if (!api.runtime?.getURL) {
+    return false;
+  }
+  const params = new URLSearchParams({ view: "settings" });
+  if (providerId) {
+    params.set("provider", providerId);
+  }
+  await api.tabs.create({
+    url: api.runtime.getURL(`index.html?${params.toString()}`),
+  });
+  return true;
+}
+
+export async function getCookiesForDomain(
+  domain: string
+): Promise<BrowserCookie[]> {
   return getExtensionAPI().cookies.getAll({ domain });
 }
 
-export async function readLocalStorageFromTab(tabId: number): Promise<Record<string, string>> {
+export async function readLocalStorageFromTab(
+  tabId: number
+): Promise<Record<string, string>> {
   const api = getExtensionAPI();
   if (!api.scripting) {
     throw new Error("Browser scripting API is unavailable");
