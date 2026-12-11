@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  Plus,
   RefreshCw,
   Settings,
 } from "lucide-react";
@@ -17,7 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { type BrowserTab, openTab } from "@/lib/browser";
 import { PROVIDERS, type SiteProvider } from "@/lib/providers";
 import {
@@ -25,7 +23,6 @@ import {
   type ExtensionConfig,
   isProviderConfigured,
   rememberLastAccount,
-  validateAccountName,
 } from "@/lib/storage";
 import { fetchServerAccounts, type SyncResult, syncSession } from "@/lib/sync";
 
@@ -66,8 +63,6 @@ export function SyncView({
   const [selectedAccount, setSelectedAccount] = useState<string>(
     providerConfig?.lastAccount ?? DEFAULT_ACCOUNT
   );
-  const [addingAccount, setAddingAccount] = useState(false);
-  const [newAccountName, setNewAccountName] = useState("");
   const [state, setState] = useState<SyncState>({ kind: "idle" });
 
   useEffect(() => {
@@ -114,24 +109,6 @@ export function SyncView({
 
   if (!activeProvider || !providerConfig) {
     return <OtherSiteView config={config} onOpenSettings={onOpenSettings} />;
-  }
-
-  function handleAddAccount() {
-    const trimmed = newAccountName.trim();
-    if (!validateAccountName(trimmed)) {
-      setState({
-        kind: "error",
-        message: "Account name must use letters, digits, - or _ only.",
-      });
-      return;
-    }
-    if (!accounts.includes(trimmed)) {
-      setAccounts((prev) => [...prev, trimmed]);
-    }
-    setSelectedAccount(trimmed);
-    setNewAccountName("");
-    setAddingAccount(false);
-    setState({ kind: "idle" });
   }
 
   async function handleSync() {
@@ -201,12 +178,7 @@ export function SyncView({
               accounts={accounts}
               selected={selectedAccount}
               loading={loadingAccounts}
-              adding={addingAccount}
-              newName={newAccountName}
               onSelect={setSelectedAccount}
-              onToggleAdd={() => setAddingAccount((v) => !v)}
-              onNewNameChange={setNewAccountName}
-              onConfirmAdd={handleAddAccount}
             />
 
             <Button
@@ -247,22 +219,12 @@ function AccountPicker({
   accounts,
   selected,
   loading,
-  adding,
-  newName,
   onSelect,
-  onToggleAdd,
-  onNewNameChange,
-  onConfirmAdd,
 }: {
   accounts: string[];
   selected: string;
   loading: boolean;
-  adding: boolean;
-  newName: string;
   onSelect: (account: string) => void;
-  onToggleAdd: () => void;
-  onNewNameChange: (value: string) => void;
-  onConfirmAdd: () => void;
 }) {
   return (
     <div className="space-y-1.5">
@@ -282,28 +244,7 @@ function AccountPicker({
             {acc}
           </Button>
         ))}
-        <Button type="button" size="sm" variant="ghost" onClick={onToggleAdd}>
-          <Plus className="h-3 w-3" />
-          New
-        </Button>
       </div>
-      {adding && (
-        <div className="flex gap-1.5 pt-1">
-          <Input
-            placeholder="account name"
-            value={newName}
-            onChange={(e) => onNewNameChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                onConfirmAdd();
-              }
-            }}
-          />
-          <Button type="button" size="sm" onClick={onConfirmAdd}>
-            Add
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
