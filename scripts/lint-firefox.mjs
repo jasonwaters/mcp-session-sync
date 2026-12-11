@@ -7,7 +7,7 @@ let rawOutput = "";
 try {
   rawOutput = execFileSync(
     "npx",
-    ["addons-linter", "--output=json", targetDir],
+    ["addons-linter", "--self-hosted", "--output=json", targetDir],
     {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -29,8 +29,9 @@ const manifestWarnings = warnings.filter((m) => m.file === "manifest.json");
 const otherWarnings = warnings.filter((m) => m.file !== "manifest.json");
 
 for (const msg of [...errors, ...manifestWarnings]) {
+  const level = (msg._type ?? "error").toUpperCase();
   console.error(
-    `[${msg.type.toUpperCase()}] ${msg.file ?? "addon"}: ${msg.message} — ${msg.description}`
+    `[${level}] ${msg.file ?? "addon"}: ${msg.message} — ${msg.description}`
   );
 }
 for (const msg of otherWarnings) {

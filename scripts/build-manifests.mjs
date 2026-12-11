@@ -155,6 +155,8 @@ buildTarget("firefox", {
     gecko: {
       id: "mcp-session-sync@jasonwaters.dev",
       strict_min_version: "142.0",
+      update_url:
+        "https://raw.githubusercontent.com/jasonwaters/mcp-session-sync/main/updates.json",
       data_collection_permissions: {
         required: ["none"],
       },

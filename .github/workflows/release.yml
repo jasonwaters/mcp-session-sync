@@ -93,3 +93,34 @@ jobs:
             --title "$TAG" \
             --generate-notes \
             $PRERELEASE_FLAG
+
+      - name: Update Firefox updates.json feed
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        run: |
+          shopt -s nullglob
+          SIGNED_XPIS=(dist/signed/*.xpi)
+          if [ ${#SIGNED_XPIS[@]} -eq 0 ]; then
+            echo "No signed .xpi produced; skipping updates.json update."
+            exit 0
+          fi
+          XPI_NAME="$(basename "${SIGNED_XPIS[0]}")"
+          TAG="${GITHUB_REF_NAME}"
+          export VERSION="${TAG#v}"
+          export UPDATE_LINK="https://github.com/${{ github.repository }}/releases/download/${TAG}/${XPI_NAME}"
+
+          git fetch origin main
+          git checkout main
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync("updates.json", "utf8"));
+            const id = "mcp-session-sync@jasonwaters.dev";
+            const list = data.addons[id].updates.filter((u) => u.version !== process.env.VERSION);
+            list.push({ version: process.env.VERSION, update_link: process.env.UPDATE_LINK });
+            data.addons[id].updates = list;
+            fs.writeFileSync("updates.json", JSON.stringify(data, null, 2) + "\n");
+          '
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates.json
+          git commit -m "chore: update Firefox updates.json for ${TAG} [skip ci]"
+          git push origin main
