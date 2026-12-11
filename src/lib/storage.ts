@@ -8,8 +8,7 @@ export const DEFAULT_ACCOUNT = "default";
 export interface ProviderConfig {
   endpointUrl: string;
   uploadToken: string;
-  defaultAccount: string;
-  accounts: string[];
+  lastAccount?: string;
 }
 
 export interface ExtensionConfig {
@@ -20,8 +19,6 @@ export function emptyProviderConfig(): ProviderConfig {
   return {
     endpointUrl: "",
     uploadToken: "",
-    defaultAccount: DEFAULT_ACCOUNT,
-    accounts: [DEFAULT_ACCOUNT],
   };
 }
 
@@ -52,26 +49,18 @@ export function normalizeEndpointUrl(raw: string): string {
     .replace(/\/mcp$/i, "");
 }
 
-export function parseAccountList(raw: string, fallback = "default"): string[] {
-  const seen = new Set<string>();
-  for (const part of raw.split(",")) {
-    const name = part.trim();
-    if (name && ACCOUNT_NAME_PATTERN.test(name)) {
-      seen.add(name);
-    }
-  }
-  if (seen.size === 0) {
-    seen.add(fallback);
-  }
-  return [...seen];
-}
-
 export function validateAccountName(name: string): boolean {
   return ACCOUNT_NAME_PATTERN.test(name.trim());
 }
 
+interface LegacyProviderConfig extends Partial<ProviderConfig> {
+  defaultAccount?: string;
+}
+
 export async function loadConfig(): Promise<ExtensionConfig> {
-  const saved = await storageGet<Partial<ExtensionConfig>>(STORAGE_KEY);
+  const saved = await storageGet<{
+    providers?: Partial<Record<ProviderId, LegacyProviderConfig>>;
+  }>(STORAGE_KEY);
   const base = defaultExtensionConfig();
   if (!saved?.providers) {
     return base;
@@ -81,14 +70,13 @@ export async function loadConfig(): Promise<ExtensionConfig> {
     if (!incoming) {
       continue;
     }
-    const accounts = incoming.accounts?.length
-      ? incoming.accounts
-      : [incoming.defaultAccount || "default"];
+    const remembered = incoming.lastAccount ?? incoming.defaultAccount;
     base.providers[p.id] = {
       endpointUrl: incoming.endpointUrl ?? "",
       uploadToken: incoming.uploadToken ?? "",
-      defaultAccount: incoming.defaultAccount || accounts[0] || "default",
-      accounts,
+      ...(remembered && validateAccountName(remembered)
+        ? { lastAccount: remembered }
+        : {}),
     };
   }
   return base;
@@ -98,12 +86,32 @@ export async function saveConfig(config: ExtensionConfig): Promise<void> {
   await storageSet(STORAGE_KEY, config);
 }
 
+export async function rememberLastAccount(
+  config: ExtensionConfig,
+  providerId: ProviderId,
+  account: string
+): Promise<ExtensionConfig> {
+  const next: ExtensionConfig = {
+    providers: {
+      ...config.providers,
+      [providerId]: {
+        ...config.providers[providerId],
+        lastAccount: account,
+      },
+    },
+  };
+  await saveConfig(next);
+  return next;
+}
+
 export function exportConfigJson(config: ExtensionConfig): string {
   return JSON.stringify(config, null, 2);
 }
 
 export function importConfigJson(raw: string): ExtensionConfig {
-  const parsed = JSON.parse(raw) as Partial<ExtensionConfig>;
+  const parsed = JSON.parse(raw) as {
+    providers?: Partial<Record<ProviderId, LegacyProviderConfig>>;
+  };
   if (!parsed || typeof parsed !== "object" || !parsed.providers) {
     throw new Error("Invalid setup JSON: missing 'providers' object");
   }
@@ -116,25 +124,14 @@ export function importConfigJson(raw: string): ExtensionConfig {
     const endpointUrl = item.endpointUrl
       ? normalizeEndpointUrl(item.endpointUrl)
       : "";
-    const accounts =
-      Array.isArray(item.accounts) && item.accounts.length > 0
-        ? item.accounts.filter(
-            (a) => typeof a === "string" && validateAccountName(a)
-          )
-        : ["default"];
-    const defaultAccount =
-      typeof item.defaultAccount === "string" &&
-      validateAccountName(item.defaultAccount)
-        ? item.defaultAccount
-        : (accounts[0] ?? "default");
+    const remembered = item.lastAccount ?? item.defaultAccount;
     merged.providers[p.id] = {
       endpointUrl,
       uploadToken:
         typeof item.uploadToken === "string" ? item.uploadToken.trim() : "",
-      defaultAccount,
-      accounts: accounts.includes(defaultAccount)
-        ? accounts
-        : [defaultAccount, ...accounts],
+      ...(typeof remembered === "string" && validateAccountName(remembered)
+        ? { lastAccount: remembered }
+        : {}),
     };
   }
   return merged;

@@ -4,7 +4,7 @@ import {
   exportConfigJson,
   importConfigJson,
   normalizeEndpointUrl,
-  parseAccountList,
+  validateAccountName,
 } from "./storage";
 
 describe("storage helpers", () => {
@@ -21,12 +21,11 @@ describe("storage helpers", () => {
     expect(() => normalizeEndpointUrl("javascript:alert(1)")).toThrow();
   });
 
-  it("parses comma-separated multi-user accounts and deduplicates", () => {
-    expect(parseAccountList("alice, bob, alice, ../bad")).toEqual([
-      "alice",
-      "bob",
-    ]);
-    expect(parseAccountList("   ")).toEqual(["default"]);
+  it("validates account names", () => {
+    expect(validateAccountName("alice")).toBe(true);
+    expect(validateAccountName("alice_2-home")).toBe(true);
+    expect(validateAccountName("../bad")).toBe(false);
+    expect(validateAccountName("")).toBe(false);
   });
 
   it("round-trips config export and import", () => {
@@ -34,8 +33,7 @@ describe("storage helpers", () => {
     cfg.providers.walmart = {
       endpointUrl: "https://walmart-mcp.example.com",
       uploadToken: "tok-123",
-      defaultAccount: "alice",
-      accounts: ["alice", "bob"],
+      lastAccount: "alice",
     };
 
     const imported = importConfigJson(exportConfigJson(cfg));

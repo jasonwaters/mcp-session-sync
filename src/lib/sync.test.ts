@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { getProvider } from "./providers";
-import { buildCookieMap, extractCostcoRefreshToken, syncSession } from "./sync";
+import {
+  buildCookieMap,
+  extractCostcoRefreshToken,
+  fetchServerAccounts,
+  syncSession,
+} from "./sync";
 
 describe("sync helpers", () => {
   it("builds a flat cookie map", () => {
@@ -17,6 +22,44 @@ describe("sync helpers", () => {
       "msal.refreshtoken.abc": JSON.stringify({ secret: "my-refresh-token" }),
     });
     expect(token).toBe("my-refresh-token");
+  });
+
+  it("fetches account list from GET /session/status", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          accounts: [{ account: "alice" }, { account: "bob" }],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const accounts = await fetchServerAccounts(
+      "https://walmart-mcp.example.com/mcp",
+      "secret-tok",
+      fetchFn
+    );
+
+    expect(accounts).toEqual(["alice", "bob"]);
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://walmart-mcp.example.com/session/status",
+      expect.objectContaining({
+        method: "GET",
+        headers: { Authorization: "Bearer secret-tok" },
+      })
+    );
+  });
+
+  it("surfaces auth errors from GET /session/status", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })
+      );
+
+    await expect(
+      fetchServerAccounts("https://walmart-mcp.example.com", "bad", fetchFn)
+    ).rejects.toThrow("unauthorized");
   });
 
   it("uploads Walmart cookies with Bearer token and verifies", async () => {
@@ -36,8 +79,6 @@ describe("sync helpers", () => {
         config: {
           endpointUrl: "https://walmart-mcp.example.com",
           uploadToken: "secret-tok",
-          defaultAccount: "alice",
-          accounts: ["alice", "bob"],
         },
       },
       {
@@ -77,8 +118,6 @@ describe("sync helpers", () => {
           config: {
             endpointUrl: "https://walmart-mcp.example.com",
             uploadToken: "secret-tok",
-            defaultAccount: "alice",
-            accounts: ["alice"],
           },
         },
         {
@@ -104,8 +143,6 @@ describe("sync helpers", () => {
         config: {
           endpointUrl: "https://costco-mcp.example.com",
           uploadToken: "costco-tok",
-          defaultAccount: "bob",
-          accounts: ["bob"],
         },
       },
       {
@@ -140,8 +177,6 @@ describe("sync helpers", () => {
           config: {
             endpointUrl: "https://walmart-mcp.example.com",
             uploadToken: "bad-tok",
-            defaultAccount: "alice",
-            accounts: ["alice"],
           },
         },
         {
@@ -166,14 +201,14 @@ describe("sync helpers", () => {
   });
 
   it("strips trailing /mcp from endpoint URLs before posting to /session", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({ account: "alice", cookie_count: 3, verified: true }),
-        {
-          status: 200,
-        }
-      )
-    );
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ account: "alice", cookie_count: 3, verified: true }),
+          { status: 200 }
+        )
+      );
 
     await syncSession(
       {
@@ -182,8 +217,6 @@ describe("sync helpers", () => {
         config: {
           endpointUrl: "https://walmart-mcp.example.com/mcp",
           uploadToken: "secret-tok",
-          defaultAccount: "alice",
-          accounts: ["alice"],
         },
       },
       {
@@ -207,12 +240,7 @@ describe("sync helpers", () => {
       syncSession({
         provider: getProvider("walmart"),
         account: "alice",
-        config: {
-          endpointUrl: "",
-          uploadToken: "",
-          defaultAccount: "alice",
-          accounts: ["alice"],
-        },
+        config: { endpointUrl: "", uploadToken: "" },
       })
     ).rejects.toThrow("not configured yet");
   });

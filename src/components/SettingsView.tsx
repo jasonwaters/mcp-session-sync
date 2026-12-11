@@ -1,4 +1,13 @@
-import { ArrowLeft, Check, Copy, Eye, EyeOff, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Loader2,
+  Plug,
+  Upload,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,15 +21,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import {
-  DEFAULT_ACCOUNT,
   type ExtensionConfig,
   exportConfigJson,
   importConfigJson,
   normalizeEndpointUrl,
   type ProviderConfig,
-  parseAccountList,
   saveConfig,
 } from "@/lib/storage";
+import { fetchServerAccounts } from "@/lib/sync";
 
 const COPIED_FEEDBACK_MS = 1800;
 
@@ -42,10 +50,8 @@ export function SettingsView({
 
   const [endpointUrl, setEndpointUrl] = useState(current.endpointUrl);
   const [uploadToken, setUploadToken] = useState(current.uploadToken);
-  const [accountsInput, setAccountsInput] = useState(
-    current.accounts.join(", ")
-  );
   const [showToken, setShowToken] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "err";
     text: string;
@@ -56,7 +62,6 @@ export function SettingsView({
   function applyProviderToForm(providerConfig: ProviderConfig) {
     setEndpointUrl(providerConfig.endpointUrl);
     setUploadToken(providerConfig.uploadToken);
-    setAccountsInput(providerConfig.accounts.join(", "));
   }
 
   function selectProvider(id: ProviderId) {
@@ -65,25 +70,45 @@ export function SettingsView({
     setFeedback(null);
   }
 
+  async function handleTest() {
+    setTesting(true);
+    setFeedback(null);
+    try {
+      const normalized = normalizeEndpointUrl(endpointUrl);
+      const accounts = await fetchServerAccounts(normalized, uploadToken);
+      const summary =
+        accounts.length > 0
+          ? `accounts: ${accounts.join(", ")}`
+          : "no accounts saved yet";
+      setFeedback({ kind: "ok", text: `Connected (${summary})` });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Connection test failed",
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function handleSave() {
     try {
       const normalized = endpointUrl.trim()
         ? normalizeEndpointUrl(endpointUrl)
         : "";
-      const accounts = parseAccountList(accountsInput, DEFAULT_ACCOUNT);
       const next: ExtensionConfig = {
         providers: {
           ...config.providers,
           [selectedId]: {
+            ...config.providers[selectedId],
             endpointUrl: normalized,
             uploadToken: uploadToken.trim(),
-            defaultAccount: accounts[0],
-            accounts,
           },
         },
       };
       await saveConfig(next);
       onConfigSaved(next);
+      setEndpointUrl(normalized);
       setFeedback({ kind: "ok", text: "Saved" });
     } catch (err) {
       setFeedback({
@@ -185,12 +210,12 @@ export function SettingsView({
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="upload-token">Session Upload Token</Label>
+            <Label htmlFor="upload-token">Server Secret / Token</Label>
             <div className="flex gap-1.5">
               <Input
                 id="upload-token"
                 type={showToken ? "text" : "password"}
-                placeholder="Paste bearer token"
+                placeholder="Paste gateway password or token"
                 value={uploadToken}
                 onChange={(e) => setUploadToken(e.target.value)}
               />
@@ -207,35 +232,41 @@ export function SettingsView({
                 )}
               </Button>
             </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="accounts">Account(s)</Label>
-            <Input
-              id="accounts"
-              placeholder="alice (or alice, bob)"
-              value={accountsInput}
-              onChange={(e) => setAccountsInput(e.target.value)}
-            />
             <p className="text-[11px] text-muted-foreground">
-              First name is your default. Separate multiple accounts with
-              commas.
+              Accounts are discovered automatically from your MCP server.
             </p>
           </div>
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between gap-2 pt-1">
             <span
-              className={`text-xs ${
+              className={`text-xs truncate ${
                 feedback?.kind === "err"
                   ? "text-destructive"
                   : "text-emerald-600 dark:text-emerald-400"
               }`}
+              title={feedback?.text}
             >
               {feedback?.text ?? ""}
             </span>
-            <Button size="sm" onClick={handleSave}>
-              Save
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={testing}
+                onClick={() => void handleTest()}
+              >
+                {testing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plug className="h-3.5 w-3.5" />
+                )}
+                Test
+              </Button>
+              <Button size="sm" onClick={() => void handleSave()}>
+                Save
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

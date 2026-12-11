@@ -1,17 +1,39 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, Settings } from "lucide-react";
-import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Settings,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { type BrowserTab, openTab } from "@/lib/browser";
 import { PROVIDERS, type SiteProvider } from "@/lib/providers";
-import { DEFAULT_ACCOUNT, type ExtensionConfig, isProviderConfigured } from "@/lib/storage";
-import { type SyncResult, syncSession } from "@/lib/sync";
+import {
+  DEFAULT_ACCOUNT,
+  type ExtensionConfig,
+  isProviderConfigured,
+  rememberLastAccount,
+  validateAccountName,
+} from "@/lib/storage";
+import { fetchServerAccounts, type SyncResult, syncSession } from "@/lib/sync";
 
 interface SyncViewProps {
   activeProvider: SiteProvider | null;
   activeTab: BrowserTab | null;
   config: ExtensionConfig;
+  onConfigUpdated: (next: ExtensionConfig) => void;
   onOpenSettings: (providerId?: SiteProvider["id"]) => void;
 }
 
@@ -21,23 +43,96 @@ type SyncState =
   | { kind: "success"; result: SyncResult }
   | { kind: "error"; message: string };
 
-export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: SyncViewProps) {
-  const providerConfig = activeProvider ? config.providers[activeProvider.id] : null;
-  const [selectedAccount, setSelectedAccount] = useState<string>(
-    providerConfig?.defaultAccount ?? DEFAULT_ACCOUNT,
+export function SyncView({
+  activeProvider,
+  activeTab,
+  config,
+  onConfigUpdated,
+  onOpenSettings,
+}: SyncViewProps) {
+  const providerConfig = activeProvider
+    ? config.providers[activeProvider.id]
+    : null;
+  const configured = providerConfig
+    ? isProviderConfigured(providerConfig)
+    : false;
+
+  const [accounts, setAccounts] = useState<string[]>(() =>
+    providerConfig?.lastAccount
+      ? [providerConfig.lastAccount]
+      : [DEFAULT_ACCOUNT]
   );
+  const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [selectedAccount, setSelectedAccount] = useState<string>(
+    providerConfig?.lastAccount ?? DEFAULT_ACCOUNT
+  );
+  const [addingAccount, setAddingAccount] = useState(false);
+  const [newAccountName, setNewAccountName] = useState("");
   const [state, setState] = useState<SyncState>({ kind: "idle" });
+
+  useEffect(() => {
+    if (!activeProvider || !providerConfig || !configured) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAccounts(true);
+    void fetchServerAccounts(
+      providerConfig.endpointUrl,
+      providerConfig.uploadToken
+    )
+      .then((serverAccounts) => {
+        if (cancelled) {
+          return;
+        }
+        const resolved =
+          serverAccounts.length > 0 ? serverAccounts : [DEFAULT_ACCOUNT];
+        setAccounts(resolved);
+        const preferred =
+          providerConfig.lastAccount &&
+          resolved.includes(providerConfig.lastAccount)
+            ? providerConfig.lastAccount
+            : resolved[0];
+        setSelectedAccount(preferred);
+      })
+      .catch(() => {
+        // Keep fallback account pill if server status check fails; sync will surface the error.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingAccounts(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeProvider,
+    providerConfig?.endpointUrl,
+    providerConfig?.uploadToken,
+    configured,
+  ]);
 
   if (!activeProvider || !providerConfig) {
     return <OtherSiteView config={config} onOpenSettings={onOpenSettings} />;
   }
 
-  const configured = isProviderConfigured(providerConfig);
-  const accounts =
-    providerConfig.accounts.length > 0 ? providerConfig.accounts : [providerConfig.defaultAccount];
-  const effectiveAccount = accounts.includes(selectedAccount)
-    ? selectedAccount
-    : providerConfig.defaultAccount;
+  function handleAddAccount() {
+    const trimmed = newAccountName.trim();
+    if (!validateAccountName(trimmed)) {
+      setState({
+        kind: "error",
+        message: "Account name must use letters, digits, - or _ only.",
+      });
+      return;
+    }
+    if (!accounts.includes(trimmed)) {
+      setAccounts((prev) => [...prev, trimmed]);
+    }
+    setSelectedAccount(trimmed);
+    setNewAccountName("");
+    setAddingAccount(false);
+    setState({ kind: "idle" });
+  }
 
   async function handleSync() {
     if (!activeProvider || !providerConfig) {
@@ -48,12 +143,19 @@ export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: 
       const result = await syncSession({
         provider: activeProvider,
         config: providerConfig,
-        account: effectiveAccount,
+        account: selectedAccount,
         tabId: activeTab?.id,
       });
+      const updated = await rememberLastAccount(
+        config,
+        activeProvider.id,
+        result.account
+      ).catch(() => config);
+      onConfigUpdated(updated);
       setState({ kind: "success", result });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to sync session";
+      const message =
+        err instanceof Error ? err.message : "Failed to sync session";
       setState({ kind: "error", message });
     }
   }
@@ -85,22 +187,33 @@ export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: 
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {activeProvider.requirePrivateWindowWarning && !activeTab?.incognito && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{activeProvider.requirePrivateWindowWarning}</span>
-          </div>
-        )}
+        {activeProvider.requirePrivateWindowWarning &&
+          !activeTab?.incognito && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{activeProvider.requirePrivateWindowWarning}</span>
+            </div>
+          )}
 
         {configured ? (
           <>
             <AccountPicker
               accounts={accounts}
-              selected={effectiveAccount}
+              selected={selectedAccount}
+              loading={loadingAccounts}
+              adding={addingAccount}
+              newName={newAccountName}
               onSelect={setSelectedAccount}
+              onToggleAdd={() => setAddingAccount((v) => !v)}
+              onNewNameChange={setNewAccountName}
+              onConfirmAdd={handleAddAccount}
             />
 
-            <Button className="w-full" disabled={state.kind === "syncing"} onClick={handleSync}>
+            <Button
+              className="w-full"
+              disabled={state.kind === "syncing"}
+              onClick={handleSync}
+            >
               {state.kind === "syncing" ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -109,7 +222,7 @@ export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: 
               ) : (
                 <>
                   <RefreshCw className="h-4 w-4" />
-                  Sync {activeProvider.name} ({effectiveAccount})
+                  Sync {activeProvider.name} ({selectedAccount})
                 </>
               )}
             </Button>
@@ -117,7 +230,10 @@ export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: 
             <SyncStatusBanner state={state} />
           </>
         ) : (
-          <Button className="w-full" onClick={() => onOpenSettings(activeProvider.id)}>
+          <Button
+            className="w-full"
+            onClick={() => onOpenSettings(activeProvider.id)}
+          >
             <Settings className="h-4 w-4" />
             Configure {activeProvider.name}
           </Button>
@@ -130,15 +246,30 @@ export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: 
 function AccountPicker({
   accounts,
   selected,
+  loading,
+  adding,
+  newName,
   onSelect,
+  onToggleAdd,
+  onNewNameChange,
+  onConfirmAdd,
 }: {
   accounts: string[];
   selected: string;
+  loading: boolean;
+  adding: boolean;
+  newName: string;
   onSelect: (account: string) => void;
+  onToggleAdd: () => void;
+  onNewNameChange: (value: string) => void;
+  onConfirmAdd: () => void;
 }) {
   return (
     <div className="space-y-1.5">
-      <div className="text-xs font-medium text-muted-foreground">Account</div>
+      <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+        <span>Account</span>
+        {loading && <Loader2 className="h-3 w-3 animate-spin" />}
+      </div>
       <div className="flex flex-wrap gap-1.5">
         {accounts.map((acc) => (
           <Button
@@ -151,7 +282,28 @@ function AccountPicker({
             {acc}
           </Button>
         ))}
+        <Button type="button" size="sm" variant="ghost" onClick={onToggleAdd}>
+          <Plus className="h-3 w-3" />
+          New
+        </Button>
       </div>
+      {adding && (
+        <div className="flex gap-1.5 pt-1">
+          <Input
+            placeholder="account name"
+            value={newName}
+            onChange={(e) => onNewNameChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                onConfirmAdd();
+              }
+            }}
+          />
+          <Button type="button" size="sm" onClick={onConfirmAdd}>
+            Add
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -168,7 +320,8 @@ function SyncStatusBanner({ state }: { state: SyncState }) {
           </div>
           {state.result.cookieCount !== undefined && (
             <div className="text-[11px] opacity-85">
-              {state.result.cookieCount} cookies uploaded. You can retry in ChatGPT now.
+              {state.result.cookieCount} cookies uploaded. You can retry in
+              ChatGPT now.
             </div>
           )}
         </div>
@@ -198,12 +351,15 @@ function OtherSiteView({
       <CardHeader>
         <CardTitle>Supported Sites</CardTitle>
         <CardDescription>
-          Open a retail site below, sign in, then click this icon to sync your session.
+          Open a retail site below, sign in, then click this icon to sync your
+          session.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         {PROVIDERS.map((provider) => {
-          const configured = isProviderConfigured(config.providers[provider.id]);
+          const configured = isProviderConfigured(
+            config.providers[provider.id]
+          );
           return (
             <div
               key={provider.id}
@@ -212,11 +368,15 @@ function OtherSiteView({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium">{provider.name}</span>
                 <Badge variant={configured ? "success" : "secondary"}>
-                  {configured ? config.providers[provider.id].defaultAccount : "Not set"}
+                  {configured ? "Configured" : "Not set"}
                 </Badge>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => void openTab(provider.ordersUrl)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void openTab(provider.ordersUrl)}
+                >
                   Open
                   <ExternalLink className="h-3 w-3" />
                 </Button>

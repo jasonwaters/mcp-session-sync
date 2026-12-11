@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsView } from "./SettingsView";
 import * as storageMod from "@/lib/storage";
+import * as syncMod from "@/lib/sync";
 
 afterEach(() => {
   cleanup();
@@ -11,7 +12,40 @@ afterEach(() => {
 });
 
 describe("SettingsView", () => {
-  it("saves normalized URL, token, and multi-user accounts", async () => {
+  it("tests connection before saving and displays discovered accounts", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi
+      .spyOn(syncMod, "fetchServerAccounts")
+      .mockResolvedValue(["alice", "bob"]);
+
+    render(
+      <SettingsView
+        config={storageMod.defaultExtensionConfig()}
+        initialProvider="walmart"
+        onConfigSaved={vi.fn()}
+      />
+    );
+
+    await user.type(
+      screen.getByLabelText("MCP Server URL"),
+      "https://walmart-mcp.example.com/mcp"
+    );
+    await user.type(
+      screen.getByLabelText("Server Secret / Token"),
+      "my-secret"
+    );
+    await user.click(screen.getByRole("button", { name: "Test" }));
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://walmart-mcp.example.com",
+      "my-secret"
+    );
+    expect(
+      await screen.findByText(/Connected \(accounts: alice, bob\)/i)
+    ).toBeTruthy();
+  });
+
+  it("saves normalized URL and secret", async () => {
     const user = userEvent.setup();
     const saveSpy = vi.spyOn(storageMod, "saveConfig").mockResolvedValue();
     const onConfigSaved = vi.fn();
@@ -21,18 +55,17 @@ describe("SettingsView", () => {
         config={storageMod.defaultExtensionConfig()}
         initialProvider="walmart"
         onConfigSaved={onConfigSaved}
-        onBack={vi.fn()}
       />
     );
 
     await user.type(
       screen.getByLabelText("MCP Server URL"),
-      "https://walmart-mcp.example.com/"
+      "https://walmart-mcp.example.com/mcp"
     );
-    await user.type(screen.getByLabelText("Session Upload Token"), "my-secret");
-    const accountsInput = screen.getByLabelText("Account(s)");
-    await user.clear(accountsInput);
-    await user.type(accountsInput, "alice, bob");
+    await user.type(
+      screen.getByLabelText("Server Secret / Token"),
+      "my-secret"
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(saveSpy).toHaveBeenCalledTimes(1);
@@ -42,8 +75,6 @@ describe("SettingsView", () => {
           walmart: {
             endpointUrl: "https://walmart-mcp.example.com",
             uploadToken: "my-secret",
-            defaultAccount: "alice",
-            accounts: ["alice", "bob"],
           },
         }),
       })

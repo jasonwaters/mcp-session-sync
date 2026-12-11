@@ -4,7 +4,7 @@ import {
   readLocalStorageFromTab,
 } from "./browser";
 import type { SiteProvider } from "./providers";
-import type { ProviderConfig } from "./storage";
+import { normalizeEndpointUrl, type ProviderConfig } from "./storage";
 
 export interface SyncResult {
   account: string;
@@ -58,11 +58,43 @@ export function extractCostcoRefreshToken(
 }
 
 function buildSessionEndpoint(baseUrl: string): string {
-  const clean = baseUrl
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\/mcp$/i, "");
+  const clean = normalizeEndpointUrl(baseUrl);
   return clean.endsWith("/session") ? clean : `${clean}/session`;
+}
+
+export async function fetchServerAccounts(
+  endpointUrl: string,
+  uploadToken: string,
+  fetchFn: typeof fetch = globalThis.fetch
+): Promise<string[]> {
+  if (!endpointUrl.trim() || !uploadToken.trim()) {
+    throw new Error("Enter both the MCP Server URL and Server Secret first.");
+  }
+  const statusUrl = `${buildSessionEndpoint(endpointUrl)}/status`;
+  const response = await fetchFn(statusUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${uploadToken.trim()}`,
+    },
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    accounts?: Array<{ account?: string } | string>;
+  };
+
+  if (!response.ok) {
+    throw new Error(payload.error || `Server returned HTTP ${response.status}`);
+  }
+
+  const names: string[] = [];
+  for (const entry of payload.accounts ?? []) {
+    const name = typeof entry === "string" ? entry : entry.account;
+    if (name && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 export async function syncSession(
@@ -76,7 +108,7 @@ export async function syncSession(
 
   if (!req.config.endpointUrl || !req.config.uploadToken) {
     throw new Error(
-      `${req.provider.name} is not configured yet. Open Settings to add its URL and token.`
+      `${req.provider.name} is not configured yet. Open Settings to add its URL and secret.`
     );
   }
 

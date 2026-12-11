@@ -117,6 +117,7 @@ export function App() {
           activeProvider={activeProvider}
           activeTab={activeTab}
           config={config}
+          onConfigUpdated={setConfig}
           onOpenSettings={(id) => void openSettings(id)}
         />
       )}

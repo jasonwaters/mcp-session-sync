@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SyncView } from "./SyncView";
 import { getProvider } from "@/lib/providers";
-import { defaultExtensionConfig } from "@/lib/storage";
+import * as storageMod from "@/lib/storage";
 import * as syncMod from "@/lib/sync";
 
 afterEach(() => {
@@ -13,16 +13,19 @@ afterEach(() => {
 });
 
 describe("SyncView", () => {
-  it("allows switching between multiple accounts before syncing", async () => {
+  it("loads accounts from the server and lets the user switch before syncing", async () => {
     const user = userEvent.setup();
-    const cfg = defaultExtensionConfig();
+    const cfg = storageMod.defaultExtensionConfig();
     cfg.providers.walmart = {
       endpointUrl: "https://walmart-mcp.example.com",
       uploadToken: "secret",
-      defaultAccount: "alice",
-      accounts: ["alice", "bob"],
     };
 
+    vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue([
+      "alice",
+      "bob",
+    ]);
+    vi.spyOn(storageMod, "rememberLastAccount").mockResolvedValue(cfg);
     const syncSpy = vi.spyOn(syncMod, "syncSession").mockResolvedValue({
       account: "bob",
       cookieCount: 66,
@@ -34,11 +37,13 @@ describe("SyncView", () => {
         activeProvider={getProvider("walmart")}
         activeTab={{ id: 1, url: "https://www.walmart.com/orders" }}
         config={cfg}
+        onConfigUpdated={vi.fn()}
         onOpenSettings={vi.fn()}
       />
     );
 
-    await user.click(screen.getByRole("button", { name: "bob" }));
+    const bobButton = await screen.findByRole("button", { name: "bob" });
+    await user.click(bobButton);
     await user.click(
       screen.getByRole("button", { name: /Sync Walmart \(bob\)/i })
     );
@@ -54,7 +59,8 @@ describe("SyncView", () => {
       <SyncView
         activeProvider={null}
         activeTab={{ id: 1, url: "https://example.com" }}
-        config={defaultExtensionConfig()}
+        config={storageMod.defaultExtensionConfig()}
+        onConfigUpdated={vi.fn()}
         onOpenSettings={vi.fn()}
       />
     );
@@ -73,7 +79,8 @@ describe("SyncView", () => {
           url: "https://www.target.com/orders",
           incognito: false,
         }}
-        config={defaultExtensionConfig()}
+        config={storageMod.defaultExtensionConfig()}
+        onConfigUpdated={vi.fn()}
         onOpenSettings={vi.fn()}
       />
     );
