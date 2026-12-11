@@ -46,7 +46,10 @@ export function normalizeEndpointUrl(raw: string): string {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("Endpoint URL must start with https:// or http://");
   }
-  return parsed.toString().replace(/\/+$/, "");
+  return parsed
+    .toString()
+    .replace(/\/+$/, "")
+    .replace(/\/mcp$/i, "");
 }
 
 export function parseAccountList(raw: string, fallback = "default"): string[] {
@@ -110,19 +113,28 @@ export function importConfigJson(raw: string): ExtensionConfig {
     if (!item) {
       continue;
     }
-    const endpointUrl = item.endpointUrl ? normalizeEndpointUrl(item.endpointUrl) : "";
-    const accounts = Array.isArray(item.accounts) && item.accounts.length > 0
-      ? item.accounts.filter((a) => typeof a === "string" && validateAccountName(a))
-      : ["default"];
+    const endpointUrl = item.endpointUrl
+      ? normalizeEndpointUrl(item.endpointUrl)
+      : "";
+    const accounts =
+      Array.isArray(item.accounts) && item.accounts.length > 0
+        ? item.accounts.filter(
+            (a) => typeof a === "string" && validateAccountName(a)
+          )
+        : ["default"];
     const defaultAccount =
-      typeof item.defaultAccount === "string" && validateAccountName(item.defaultAccount)
+      typeof item.defaultAccount === "string" &&
+      validateAccountName(item.defaultAccount)
         ? item.defaultAccount
-        : accounts[0] ?? "default";
+        : (accounts[0] ?? "default");
     merged.providers[p.id] = {
       endpointUrl,
-      uploadToken: typeof item.uploadToken === "string" ? item.uploadToken.trim() : "",
+      uploadToken:
+        typeof item.uploadToken === "string" ? item.uploadToken.trim() : "",
       defaultAccount,
-      accounts: accounts.includes(defaultAccount) ? accounts : [defaultAccount, ...accounts],
+      accounts: accounts.includes(defaultAccount)
+        ? accounts
+        : [defaultAccount, ...accounts],
     };
   }
   return merged;

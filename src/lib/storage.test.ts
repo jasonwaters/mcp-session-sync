@@ -8,8 +8,14 @@ import {
 } from "./storage";
 
 describe("storage helpers", () => {
-  it("normalizes endpoint URLs and rejects invalid protocols", () => {
+  it("normalizes endpoint URLs, strips trailing /mcp, and rejects invalid protocols", () => {
     expect(normalizeEndpointUrl("https://walmart-mcp.example.com///")).toBe(
+      "https://walmart-mcp.example.com"
+    );
+    expect(normalizeEndpointUrl("https://walmart-mcp.example.com/mcp")).toBe(
+      "https://walmart-mcp.example.com"
+    );
+    expect(normalizeEndpointUrl("https://walmart-mcp.example.com/MCP/")).toBe(
       "https://walmart-mcp.example.com"
     );
     expect(() => normalizeEndpointUrl("javascript:alert(1)")).toThrow();

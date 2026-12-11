@@ -90,13 +90,11 @@ describe("sync helpers", () => {
   });
 
   it("uploads Costco refresh token from active tab localStorage", async () => {
-    const fetchFn = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ account: "bob", verified: true }), {
-          status: 200,
-        })
-      );
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ account: "bob", verified: true }), {
+        status: 200,
+      })
+    );
 
     const result = await syncSession(
       {
@@ -165,6 +163,43 @@ describe("sync helpers", () => {
     expect(() =>
       extractCostcoRefreshToken({ "msal.refreshtoken.1": JSON.stringify({}) })
     ).toThrow("missing its secret field");
+  });
+
+  it("strips trailing /mcp from endpoint URLs before posting to /session", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ account: "alice", cookie_count: 3, verified: true }),
+        {
+          status: 200,
+        }
+      )
+    );
+
+    await syncSession(
+      {
+        provider: getProvider("walmart"),
+        account: "alice",
+        config: {
+          endpointUrl: "https://walmart-mcp.example.com/mcp",
+          uploadToken: "secret-tok",
+          defaultAccount: "alice",
+          accounts: ["alice"],
+        },
+      },
+      {
+        fetchFn,
+        getCookies: async () => [
+          { name: "CID", value: "a" },
+          { name: "SPID", value: "b" },
+          { name: "auth", value: "c" },
+        ],
+      }
+    );
+
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://walmart-mcp.example.com/session",
+      expect.objectContaining({ method: "POST" })
+    );
   });
 
   it("throws when provider is unconfigured", async () => {

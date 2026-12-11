@@ -27,7 +27,9 @@ export interface SyncRequest {
   tabId?: number;
 }
 
-export function buildCookieMap(cookies: BrowserCookie[]): Record<string, string> {
+export function buildCookieMap(
+  cookies: BrowserCookie[]
+): Record<string, string> {
   const result: Record<string, string> = {};
   for (const cookie of cookies) {
     if (cookie.name && cookie.value !== undefined) {
@@ -37,11 +39,15 @@ export function buildCookieMap(cookies: BrowserCookie[]): Record<string, string>
   return result;
 }
 
-export function extractCostcoRefreshToken(storage: Record<string, string>): string {
-  const key = Object.keys(storage).find((k) => k.toLowerCase().includes("refreshtoken"));
+export function extractCostcoRefreshToken(
+  storage: Record<string, string>
+): string {
+  const key = Object.keys(storage).find((k) =>
+    k.toLowerCase().includes("refreshtoken")
+  );
   if (!key) {
     throw new Error(
-      "No Costco refresh token found in localStorage. Open Costco Orders & Returns first.",
+      "No Costco refresh token found in localStorage. Open Costco Orders & Returns first."
     );
   }
   const parsed = JSON.parse(storage[key]) as { secret?: string };
@@ -52,13 +58,16 @@ export function extractCostcoRefreshToken(storage: Record<string, string>): stri
 }
 
 function buildSessionEndpoint(baseUrl: string): string {
-  const clean = baseUrl.trim().replace(/\/+$/, "");
+  const clean = baseUrl
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/mcp$/i, "");
   return clean.endsWith("/session") ? clean : `${clean}/session`;
 }
 
 export async function syncSession(
   req: SyncRequest,
-  deps: SyncDependencies = {},
+  deps: SyncDependencies = {}
 ): Promise<SyncResult> {
   const fetchFn = deps.fetchFn ?? globalThis.fetch;
   const getCookies = deps.getCookies ?? getCookiesForDomain;
@@ -66,10 +75,16 @@ export async function syncSession(
   const userAgent = deps.userAgent ?? globalThis.navigator?.userAgent ?? "";
 
   if (!req.config.endpointUrl || !req.config.uploadToken) {
-    throw new Error(`${req.provider.name} is not configured yet. Open Settings to add its URL and token.`);
+    throw new Error(
+      `${req.provider.name} is not configured yet. Open Settings to add its URL and token.`
+    );
   }
 
-  const body = await buildUploadPayload(req, { getCookies, readStorage, userAgent });
+  const body = await buildUploadPayload(req, {
+    getCookies,
+    readStorage,
+    userAgent,
+  });
   const endpoint = buildSessionEndpoint(req.config.endpointUrl);
 
   const response = await fetchFn(endpoint, {
@@ -107,11 +122,13 @@ async function buildUploadPayload(
     getCookies: (domain: string) => Promise<BrowserCookie[]>;
     readStorage: (tabId: number) => Promise<Record<string, string>>;
     userAgent: string;
-  },
+  }
 ): Promise<Record<string, unknown>> {
   if (req.provider.strategy === "localStorageRefreshToken") {
     if (req.tabId === undefined) {
-      throw new Error(`Open ${req.provider.name} in the active tab before syncing.`);
+      throw new Error(
+        `Open ${req.provider.name} in the active tab before syncing.`
+      );
     }
     const storage = await io.readStorage(req.tabId);
     const refreshToken = extractCostcoRefreshToken(storage);
@@ -126,7 +143,7 @@ async function buildUploadPayload(
   for (const required of req.provider.requiredCookies ?? []) {
     if (!cookies[required]) {
       throw new Error(
-        `Missing required ${req.provider.name} cookie (${required}). Make sure you are signed into ${req.provider.cookieDomain}.`,
+        `Missing required ${req.provider.name} cookie (${required}). Make sure you are signed into ${req.provider.cookieDomain}.`
       );
     }
   }
