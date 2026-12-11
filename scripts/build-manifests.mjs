@@ -132,6 +132,9 @@ buildTarget("firefox", {
     gecko: {
       id: "mcp-session-sync@jasonwaters.dev",
       strict_min_version: "109.0",
+      data_collection_permissions: {
+        required: ["none"],
+      },
     },
   },
 });
