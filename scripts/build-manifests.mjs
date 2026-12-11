@@ -7,6 +7,9 @@ const root = process.cwd();
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const baseDist = path.join(root, "dist", "base");
 const shouldZip = process.argv.includes("--zip");
+const rawVersion = (process.env.EXTENSION_VERSION || pkg.version).replace(/^v/, "");
+// WebExtension manifest versions must be dot-separated integers (strip any -prerelease suffix).
+const manifestVersion = rawVersion.split("-")[0];
 
 const ICON_SIZES = [16, 48, 128];
 const BADGE_RGBA = [37, 99, 235, 255]; // Tailwind blue-600 (#2563eb)
@@ -16,7 +19,7 @@ const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const baseManifest = {
   manifest_version: 3,
   name: "MCP Session Sync",
-  version: pkg.version,
+  version: manifestVersion,
   description: "Sync signed-in retail browser sessions to your self-hosted MCP servers.",
   action: {
     default_popup: "index.html",
@@ -116,7 +119,7 @@ function buildTarget(target, manifestOverrides) {
   fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 
   if (shouldZip) {
-    const zipPath = path.join(root, "dist", `mcp-session-sync-${target}-v${pkg.version}.zip`);
+    const zipPath = path.join(root, "dist", `mcp-session-sync-${target}-v${rawVersion}.zip`);
     fs.rmSync(zipPath, { force: true });
     execFileSync("zip", ["-rq", zipPath, "."], { cwd: outDir });
     console.log(`Packaged ${path.relative(root, zipPath)}`);

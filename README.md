@@ -27,3 +27,22 @@ npm run zip        # also packages dist/mcp-session-sync-{chrome,firefox}-v*.zip
 ### Chrome
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select `dist/chrome`.
+
+## Automated Releases & Firefox Auto-Signing
+
+`.github/workflows/release.yml` runs tests and builds both Chrome and Firefox `.zip` packages on every push to `main` (uploaded as workflow artifacts) and publishes them to a **GitHub Release** on every `vX.Y.Z` tag:
+
+```sh
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+### Automatic Unlisted Firefox Signing (Mozilla AMO)
+
+To automatically submit and sign each tagged release on Mozilla Add-ons Developer Hub (unlisted) and attach the signed `.xpi` directly to the GitHub Release:
+
+1. Generate API credentials at https://addons.mozilla.org/en-US/developers/addon/api/key/.
+2. Add two GitHub repository secrets in `jasonwaters/mcp-session-sync`:
+   - `AMO_JWT_ISSUER` (JWT issuer)
+   - `AMO_JWT_SECRET` (JWT secret)
+3. On the next `vX.Y.Z` tag push, the workflow runs `web-ext sign --channel=unlisted` and attaches the signed `.xpi` alongside the `.zip` files on the GitHub Release.
