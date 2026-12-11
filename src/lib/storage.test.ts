@@ -9,24 +9,27 @@ import {
 
 describe("storage helpers", () => {
   it("normalizes endpoint URLs and rejects invalid protocols", () => {
-    expect(normalizeEndpointUrl("https://walmart-mcp.radfam.com///")).toBe(
-      "https://walmart-mcp.radfam.com",
+    expect(normalizeEndpointUrl("https://walmart-mcp.example.com///")).toBe(
+      "https://walmart-mcp.example.com"
     );
     expect(() => normalizeEndpointUrl("javascript:alert(1)")).toThrow();
   });
 
   it("parses comma-separated multi-user accounts and deduplicates", () => {
-    expect(parseAccountList("jason, spouse, jason, ../bad")).toEqual(["jason", "spouse"]);
+    expect(parseAccountList("alice, bob, alice, ../bad")).toEqual([
+      "alice",
+      "bob",
+    ]);
     expect(parseAccountList("   ")).toEqual(["default"]);
   });
 
   it("round-trips config export and import", () => {
     const cfg = defaultExtensionConfig();
     cfg.providers.walmart = {
-      endpointUrl: "https://walmart-mcp.radfam.com",
+      endpointUrl: "https://walmart-mcp.example.com",
       uploadToken: "tok-123",
-      defaultAccount: "jason",
-      accounts: ["jason", "spouse"],
+      defaultAccount: "alice",
+      accounts: ["alice", "bob"],
     };
 
     const imported = importConfigJson(exportConfigJson(cfg));

@@ -1,7 +1,13 @@
 import { ArrowLeft, Check, Copy, Eye, EyeOff, Upload } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
@@ -36,9 +42,14 @@ export function SettingsView({
 
   const [endpointUrl, setEndpointUrl] = useState(current.endpointUrl);
   const [uploadToken, setUploadToken] = useState(current.uploadToken);
-  const [accountsInput, setAccountsInput] = useState(current.accounts.join(", "));
+  const [accountsInput, setAccountsInput] = useState(
+    current.accounts.join(", ")
+  );
   const [showToken, setShowToken] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -56,7 +67,9 @@ export function SettingsView({
 
   async function handleSave() {
     try {
-      const normalized = endpointUrl.trim() ? normalizeEndpointUrl(endpointUrl) : "";
+      const normalized = endpointUrl.trim()
+        ? normalizeEndpointUrl(endpointUrl)
+        : "";
       const accounts = parseAccountList(accountsInput, DEFAULT_ACCOUNT);
       const next: ExtensionConfig = {
         providers: {
@@ -115,10 +128,18 @@ export function SettingsView({
         </Button>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="sm" onClick={handleCopySetup}>
-            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            {copied ? (
+              <Check className="h-3 w-3" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
             {copied ? "Copied" : "Export"}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setImportOpen((v) => !v)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setImportOpen((v) => !v)}
+          >
             <Upload className="h-3 w-3" />
             Import
           </Button>
@@ -151,7 +172,7 @@ export function SettingsView({
             <Input
               id="endpoint-url"
               type="url"
-              placeholder={`https://${selectedId}-mcp.radfam.com`}
+              placeholder={`https://${selectedId}-mcp.example.com`}
               value={endpointUrl}
               onChange={(e) => setEndpointUrl(e.target.value)}
             />
@@ -173,7 +194,11 @@ export function SettingsView({
                 size="icon"
                 onClick={() => setShowToken((v) => !v)}
               >
-                {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showToken ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
               </Button>
             </div>
           </div>
@@ -182,12 +207,13 @@ export function SettingsView({
             <Label htmlFor="accounts">Account(s)</Label>
             <Input
               id="accounts"
-              placeholder="jason (or jason, spouse)"
+              placeholder="alice (or alice, bob)"
               value={accountsInput}
               onChange={(e) => setAccountsInput(e.target.value)}
             />
             <p className="text-[11px] text-muted-foreground">
-              First name is your default. Separate multiple accounts with commas.
+              First name is your default. Separate multiple accounts with
+              commas.
             </p>
           </div>
 
@@ -211,7 +237,11 @@ export function SettingsView({
   );
 }
 
-function ImportSetupCard({ onImport }: { onImport: (rawJson: string) => Promise<void> }) {
+function ImportSetupCard({
+  onImport,
+}: {
+  onImport: (rawJson: string) => Promise<void>;
+}) {
   const [text, setText] = useState("");
   return (
     <Card>
@@ -228,7 +258,11 @@ function ImportSetupCard({ onImport }: { onImport: (rawJson: string) => Promise<
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <Button size="sm" className="w-full" onClick={() => void onImport(text)}>
+        <Button
+          size="sm"
+          className="w-full"
+          onClick={() => void onImport(text)}
+        >
           Apply Setup
         </Button>
       </CardContent>

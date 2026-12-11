@@ -4,10 +4,15 @@ import path from "node:path";
 import zlib from "node:zlib";
 
 const root = process.cwd();
-const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(root, "package.json"), "utf8")
+);
 const baseDist = path.join(root, "dist", "base");
 const shouldZip = process.argv.includes("--zip");
-const rawVersion = (process.env.EXTENSION_VERSION || pkg.version).replace(/^v/, "");
+const rawVersion = (process.env.EXTENSION_VERSION || pkg.version).replace(
+  /^v/,
+  ""
+);
 // WebExtension manifest versions must be dot-separated integers (strip any -prerelease suffix).
 const manifestVersion = rawVersion.split("-")[0];
 
@@ -20,7 +25,8 @@ const baseManifest = {
   manifest_version: 3,
   name: "MCP Session Sync",
   version: manifestVersion,
-  description: "Sync signed-in retail browser sessions to your self-hosted MCP servers.",
+  description:
+    "Sync signed-in retail browser sessions to your self-hosted MCP servers.",
   action: {
     default_popup: "index.html",
     default_title: "MCP Session Sync",
@@ -44,7 +50,10 @@ function writeSimpleIcons(targetDir) {
   const iconDir = path.join(targetDir, "icons");
   fs.mkdirSync(iconDir, { recursive: true });
   for (const size of ICON_SIZES) {
-    fs.writeFileSync(path.join(iconDir, `icon-${size}.png`), createSolidIconPNG(size));
+    fs.writeFileSync(
+      path.join(iconDir, `icon-${size}.png`),
+      createSolidIconPNG(size)
+    );
   }
 }
 
@@ -85,7 +94,10 @@ function createSolidIconPNG(size) {
       if (dist > rOuter) {
         continue;
       }
-      const isRing = dist >= rRingIn && dist <= rRingOut && !(dx > 0 && Math.abs(dy) < size * 0.06);
+      const isRing =
+        dist >= rRingIn &&
+        dist <= rRingOut &&
+        !(dx > 0 && Math.abs(dy) < size * 0.06);
       const rgba = isRing ? RING_RGBA : BADGE_RGBA;
       const px = rowOffset + 1 + x * 4;
       raw[px] = rgba[0];
@@ -116,10 +128,17 @@ function buildTarget(target, manifestOverrides) {
   writeSimpleIcons(outDir);
 
   const manifest = { ...baseManifest, ...manifestOverrides };
-  fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  fs.writeFileSync(
+    path.join(outDir, "manifest.json"),
+    JSON.stringify(manifest, null, 2) + "\n"
+  );
 
   if (shouldZip) {
-    const zipPath = path.join(root, "dist", `mcp-session-sync-${target}-v${rawVersion}.zip`);
+    const zipPath = path.join(
+      root,
+      "dist",
+      `mcp-session-sync-${target}-v${rawVersion}.zip`
+    );
     fs.rmSync(zipPath, { force: true });
     execFileSync("zip", ["-rq", zipPath, "."], { cwd: outDir });
     console.log(`Packaged ${path.relative(root, zipPath)}`);
@@ -131,7 +150,7 @@ buildTarget("firefox", {
   browser_specific_settings: {
     gecko: {
       id: "mcp-session-sync@jasonwaters.dev",
-      strict_min_version: "109.0",
+      strict_min_version: "142.0",
       data_collection_permissions: {
         required: ["none"],
       },

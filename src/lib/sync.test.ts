@@ -8,7 +8,7 @@ describe("sync helpers", () => {
       buildCookieMap([
         { name: "CID", value: "1" },
         { name: "SPID", value: "2" },
-      ]),
+      ])
     ).toEqual({ CID: "1", SPID: "2" });
   });
 
@@ -20,22 +20,24 @@ describe("sync helpers", () => {
   });
 
   it("uploads Walmart cookies with Bearer token and verifies", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({ account: "jason", cookie_count: 3, verified: true }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ account: "alice", cookie_count: 3, verified: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
 
     const result = await syncSession(
       {
         provider: getProvider("walmart"),
-        account: "jason",
+        account: "alice",
         config: {
-          endpointUrl: "https://walmart-mcp.radfam.com",
+          endpointUrl: "https://walmart-mcp.example.com",
           uploadToken: "secret-tok",
-          defaultAccount: "jason",
-          accounts: ["jason", "spouse"],
+          defaultAccount: "alice",
+          accounts: ["alice", "bob"],
         },
       },
       {
@@ -46,23 +48,23 @@ describe("sync helpers", () => {
           { name: "SPID", value: "b" },
           { name: "auth", value: "c" },
         ],
-      },
+      }
     );
 
     expect(result).toEqual({
-      account: "jason",
+      account: "alice",
       cookieCount: 3,
       verified: true,
       lastUpdate: undefined,
     });
     expect(fetchFn).toHaveBeenCalledWith(
-      "https://walmart-mcp.radfam.com/session",
+      "https://walmart-mcp.example.com/session",
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({
           Authorization: "Bearer secret-tok",
         }),
-      }),
+      })
     );
   });
 
@@ -71,37 +73,41 @@ describe("sync helpers", () => {
       syncSession(
         {
           provider: getProvider("walmart"),
-          account: "jason",
+          account: "alice",
           config: {
-            endpointUrl: "https://walmart-mcp.radfam.com",
+            endpointUrl: "https://walmart-mcp.example.com",
             uploadToken: "secret-tok",
-            defaultAccount: "jason",
-            accounts: ["jason"],
+            defaultAccount: "alice",
+            accounts: ["alice"],
           },
         },
         {
           fetchFn: vi.fn(),
           getCookies: async () => [{ name: "CID", value: "only-cid" }],
-        },
-      ),
+        }
+      )
     ).rejects.toThrow("Missing required Walmart cookie (SPID)");
   });
 
   it("uploads Costco refresh token from active tab localStorage", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ account: "spouse", verified: true }), { status: 200 }),
-    );
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ account: "bob", verified: true }), {
+          status: 200,
+        })
+      );
 
     const result = await syncSession(
       {
         provider: getProvider("costco"),
-        account: "spouse",
+        account: "bob",
         tabId: 42,
         config: {
-          endpointUrl: "https://costco-mcp.radfam.com",
+          endpointUrl: "https://costco-mcp.example.com",
           uploadToken: "costco-tok",
-          defaultAccount: "spouse",
-          accounts: ["spouse"],
+          defaultAccount: "bob",
+          accounts: ["bob"],
         },
       },
       {
@@ -109,33 +115,35 @@ describe("sync helpers", () => {
         readLocalStorage: async () => ({
           "msal.refreshtoken.123": JSON.stringify({ secret: "tok-xyz" }),
         }),
-      },
+      }
     );
 
-    expect(result.account).toBe("spouse");
+    expect(result.account).toBe("bob");
     expect(fetchFn).toHaveBeenCalledWith(
-      "https://costco-mcp.radfam.com/session",
+      "https://costco-mcp.example.com/session",
       expect.objectContaining({
-        body: JSON.stringify({ account: "spouse", refresh_token: "tok-xyz" }),
-      }),
+        body: JSON.stringify({ account: "bob", refresh_token: "tok-xyz" }),
+      })
     );
   });
 
   it("surfaces server error message on non-200 HTTP response", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }),
-    );
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })
+      );
 
     await expect(
       syncSession(
         {
           provider: getProvider("walmart"),
-          account: "jason",
+          account: "alice",
           config: {
-            endpointUrl: "https://walmart-mcp.radfam.com",
+            endpointUrl: "https://walmart-mcp.example.com",
             uploadToken: "bad-tok",
-            defaultAccount: "jason",
-            accounts: ["jason"],
+            defaultAccount: "alice",
+            accounts: ["alice"],
           },
         },
         {
@@ -145,15 +153,17 @@ describe("sync helpers", () => {
             { name: "SPID", value: "b" },
             { name: "auth", value: "c" },
           ],
-        },
-      ),
+        }
+      )
     ).rejects.toThrow("unauthorized");
   });
 
   it("throws when Costco refresh token is missing or malformed", () => {
-    expect(() => extractCostcoRefreshToken({})).toThrow("No Costco refresh token found");
+    expect(() => extractCostcoRefreshToken({})).toThrow(
+      "No Costco refresh token found"
+    );
     expect(() =>
-      extractCostcoRefreshToken({ "msal.refreshtoken.1": JSON.stringify({}) }),
+      extractCostcoRefreshToken({ "msal.refreshtoken.1": JSON.stringify({}) })
     ).toThrow("missing its secret field");
   });
 
@@ -161,9 +171,14 @@ describe("sync helpers", () => {
     await expect(
       syncSession({
         provider: getProvider("walmart"),
-        account: "jason",
-        config: { endpointUrl: "", uploadToken: "", defaultAccount: "jason", accounts: ["jason"] },
-      }),
+        account: "alice",
+        config: {
+          endpointUrl: "",
+          uploadToken: "",
+          defaultAccount: "alice",
+          accounts: ["alice"],
+        },
+      })
     ).rejects.toThrow("not configured yet");
   });
 });
