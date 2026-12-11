@@ -1,0 +1,238 @@
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, Settings } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { type BrowserTab, openTab } from "@/lib/browser";
+import { PROVIDERS, type SiteProvider } from "@/lib/providers";
+import { DEFAULT_ACCOUNT, type ExtensionConfig, isProviderConfigured } from "@/lib/storage";
+import { type SyncResult, syncSession } from "@/lib/sync";
+
+interface SyncViewProps {
+  activeProvider: SiteProvider | null;
+  activeTab: BrowserTab | null;
+  config: ExtensionConfig;
+  onOpenSettings: (providerId?: SiteProvider["id"]) => void;
+}
+
+type SyncState =
+  | { kind: "idle" }
+  | { kind: "syncing" }
+  | { kind: "success"; result: SyncResult }
+  | { kind: "error"; message: string };
+
+export function SyncView({ activeProvider, activeTab, config, onOpenSettings }: SyncViewProps) {
+  const providerConfig = activeProvider ? config.providers[activeProvider.id] : null;
+  const [selectedAccount, setSelectedAccount] = useState<string>(
+    providerConfig?.defaultAccount ?? DEFAULT_ACCOUNT,
+  );
+  const [state, setState] = useState<SyncState>({ kind: "idle" });
+
+  if (!activeProvider || !providerConfig) {
+    return <OtherSiteView config={config} onOpenSettings={onOpenSettings} />;
+  }
+
+  const configured = isProviderConfigured(providerConfig);
+  const accounts =
+    providerConfig.accounts.length > 0 ? providerConfig.accounts : [providerConfig.defaultAccount];
+  const effectiveAccount = accounts.includes(selectedAccount)
+    ? selectedAccount
+    : providerConfig.defaultAccount;
+
+  async function handleSync() {
+    if (!activeProvider || !providerConfig) {
+      return;
+    }
+    setState({ kind: "syncing" });
+    try {
+      const result = await syncSession({
+        provider: activeProvider,
+        config: providerConfig,
+        account: effectiveAccount,
+        tabId: activeTab?.id,
+      });
+      setState({ kind: "success", result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to sync session";
+      setState({ kind: "error", message });
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <div className="space-y-1">
+          <CardTitle className="flex items-center gap-2">
+            {activeProvider.name}
+            <Badge variant={configured ? "success" : "warning"}>
+              {configured ? "Ready" : "Setup needed"}
+            </Badge>
+          </CardTitle>
+          <CardDescription>
+            {configured
+              ? providerConfig.endpointUrl
+              : `Configure your ${activeProvider.name} MCP endpoint`}
+          </CardDescription>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={`Configure ${activeProvider.name}`}
+          onClick={() => onOpenSettings(activeProvider.id)}
+        >
+          <Settings className="h-4 w-4" />
+        </Button>
+      </CardHeader>
+
+      <CardContent className="space-y-3">
+        {activeProvider.requirePrivateWindowWarning && !activeTab?.incognito && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{activeProvider.requirePrivateWindowWarning}</span>
+          </div>
+        )}
+
+        {configured ? (
+          <>
+            <AccountPicker
+              accounts={accounts}
+              selected={effectiveAccount}
+              onSelect={setSelectedAccount}
+            />
+
+            <Button className="w-full" disabled={state.kind === "syncing"} onClick={handleSync}>
+              {state.kind === "syncing" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Syncing &amp; verifying…
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4" />
+                  Sync {activeProvider.name} ({effectiveAccount})
+                </>
+              )}
+            </Button>
+
+            <SyncStatusBanner state={state} />
+          </>
+        ) : (
+          <Button className="w-full" onClick={() => onOpenSettings(activeProvider.id)}>
+            <Settings className="h-4 w-4" />
+            Configure {activeProvider.name}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AccountPicker({
+  accounts,
+  selected,
+  onSelect,
+}: {
+  accounts: string[];
+  selected: string;
+  onSelect: (account: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-muted-foreground">Account</div>
+      <div className="flex flex-wrap gap-1.5">
+        {accounts.map((acc) => (
+          <Button
+            key={acc}
+            type="button"
+            size="sm"
+            variant={acc === selected ? "default" : "outline"}
+            onClick={() => onSelect(acc)}
+          >
+            {acc}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SyncStatusBanner({ state }: { state: SyncState }) {
+  if (state.kind === "success") {
+    return (
+      <div className="flex items-start gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+        <div>
+          <div className="font-medium">
+            Synced <strong>{state.result.account}</strong>
+            {state.result.verified ? " (verified)" : ""}
+          </div>
+          {state.result.cookieCount !== undefined && (
+            <div className="text-[11px] opacity-85">
+              {state.result.cookieCount} cookies uploaded. You can retry in ChatGPT now.
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (state.kind === "error") {
+    return (
+      <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <span className="break-words">{state.message}</span>
+      </div>
+    );
+  }
+  return null;
+}
+
+function OtherSiteView({
+  config,
+  onOpenSettings,
+}: {
+  config: ExtensionConfig;
+  onOpenSettings: (providerId?: SiteProvider["id"]) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Supported Sites</CardTitle>
+        <CardDescription>
+          Open a retail site below, sign in, then click this icon to sync your session.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {PROVIDERS.map((provider) => {
+          const configured = isProviderConfigured(config.providers[provider.id]);
+          return (
+            <div
+              key={provider.id}
+              className="flex items-center justify-between rounded-md border px-3 py-2"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium">{provider.name}</span>
+                <Badge variant={configured ? "success" : "secondary"}>
+                  {configured ? config.providers[provider.id].defaultAccount : "Not set"}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => void openTab(provider.ordersUrl)}>
+                  Open
+                  <ExternalLink className="h-3 w-3" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title={`Configure ${provider.name}`}
+                  onClick={() => onOpenSettings(provider.id)}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
