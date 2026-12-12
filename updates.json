@@ -17,6 +17,10 @@
         {
           "version": "0.2.1",
           "update_link": "https://github.com/jasonwaters/mcp-session-sync/releases/download/v0.2.1/8be2551e826d453c9b07-0.2.1.xpi"
+        },
+        {
+          "version": "0.3.0",
+          "update_link": "https://github.com/jasonwaters/mcp-session-sync/releases/download/v0.3.0/8be2551e826d453c9b07-0.3.0.xpi"
         }
       ]
     }
