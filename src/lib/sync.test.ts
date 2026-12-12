@@ -244,4 +244,100 @@ describe("sync helpers", () => {
       })
     ).rejects.toThrow("not configured yet");
   });
+
+  it("prefers apex domain cookies over unrelated subdomains when deduplicating", () => {
+    expect(
+      buildCookieMap(
+        [
+          { name: "session-id", value: "apex-val", domain: ".amazon.com" },
+          { name: "session-id", value: "aws-val", domain: "aws.amazon.com" },
+          { name: "x-main", value: "www-val", domain: "www.amazon.com" },
+          { name: "x-main", value: "apex-x", domain: ".amazon.com" },
+        ],
+        "amazon.com"
+      )
+    ).toEqual({
+      "session-id": "apex-val",
+      "x-main": "apex-x",
+    });
+  });
+
+  it("refuses to sync when active tab is not on the provider's expected orders page", async () => {
+    await expect(
+      syncSession(
+        {
+          provider: getProvider("amazon"),
+          account: "jason",
+          tabUrl: "https://www.amazon.com/ap/signin",
+          config: {
+            endpointUrl: "https://amazon-mcp.example.com",
+            uploadToken: "secret",
+          },
+        },
+        { fetchFn: vi.fn(), getCookies: vi.fn() }
+      )
+    ).rejects.toThrow("Open Amazon Orders");
+  });
+
+  it("refuses to sync Target outside a Private/Incognito window", async () => {
+    await expect(
+      syncSession(
+        {
+          provider: getProvider("target"),
+          account: "jason",
+          tabUrl: "https://www.target.com/orders",
+          incognito: false,
+          config: {
+            endpointUrl: "https://target-mcp.example.com",
+            uploadToken: "secret",
+          },
+        },
+        { fetchFn: vi.fn(), getCookies: vi.fn() }
+      )
+    ).rejects.toThrow("Private/Incognito");
+  });
+
+  it("fails closed when Target incognito state is omitted", async () => {
+    await expect(
+      syncSession(
+        {
+          provider: getProvider("target"),
+          account: "jason",
+          tabUrl: "https://www.target.com/orders",
+          config: {
+            endpointUrl: "https://target-mcp.example.com",
+            uploadToken: "secret",
+          },
+        },
+        { fetchFn: vi.fn(), getCookies: vi.fn() }
+      )
+    ).rejects.toThrow("Private/Incognito");
+  });
+
+  it("fails fast when Amazon x-main auth cookie is missing and passes cookieStoreId", async () => {
+    const getCookies = vi
+      .fn()
+      .mockResolvedValue([{ name: "session-id", value: "only-session-id" }]);
+
+    await expect(
+      syncSession(
+        {
+          provider: getProvider("amazon"),
+          account: "jason",
+          tabUrl: "https://www.amazon.com/your-orders/orders",
+          cookieStoreId: "firefox-container-1",
+          config: {
+            endpointUrl: "https://amazon-mcp.example.com",
+            uploadToken: "secret",
+          },
+        },
+        { fetchFn: vi.fn(), getCookies }
+      )
+    ).rejects.toThrow("Missing required Amazon cookie (x-main)");
+
+    expect(getCookies).toHaveBeenCalledWith(
+      "amazon.com",
+      "firefox-container-1"
+    );
+  });
 });

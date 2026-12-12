@@ -11,11 +11,15 @@ export interface BrowserTab {
   id?: number;
   url?: string;
   incognito?: boolean;
+  cookieStoreId?: string;
 }
 
 interface WebExtensionAPI {
   cookies: {
-    getAll(details: { domain: string }): Promise<BrowserCookie[]>;
+    getAll(details: {
+      domain: string;
+      storeId?: string;
+    }): Promise<BrowserCookie[]>;
   };
   tabs: {
     query(queryInfo: {
@@ -23,6 +27,10 @@ interface WebExtensionAPI {
       currentWindow: boolean;
     }): Promise<BrowserTab[]>;
     create(createProperties: { url: string }): Promise<BrowserTab>;
+    update?(
+      tabId: number,
+      updateProperties: { url: string }
+    ): Promise<BrowserTab>;
   };
   storage: {
     local: {
@@ -67,6 +75,18 @@ export async function openTab(url: string): Promise<void> {
   await getExtensionAPI().tabs.create({ url });
 }
 
+export async function navigateToUrl(
+  url: string,
+  tabId?: number
+): Promise<void> {
+  const api = getExtensionAPI();
+  if (tabId !== undefined && api.tabs.update) {
+    await api.tabs.update(tabId, { url });
+    return;
+  }
+  await api.tabs.create({ url });
+}
+
 export async function openSettingsTab(providerId?: string): Promise<boolean> {
   const api = getExtensionAPI();
   if (!api.runtime?.getURL) {
@@ -83,9 +103,12 @@ export async function openSettingsTab(providerId?: string): Promise<boolean> {
 }
 
 export async function getCookiesForDomain(
-  domain: string
+  domain: string,
+  storeId?: string
 ): Promise<BrowserCookie[]> {
-  return getExtensionAPI().cookies.getAll({ domain });
+  return getExtensionAPI().cookies.getAll(
+    storeId ? { domain, storeId } : { domain }
+  );
 }
 
 export async function readLocalStorageFromTab(

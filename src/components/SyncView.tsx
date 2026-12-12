@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Settings,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,8 +16,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { type BrowserTab, openTab } from "@/lib/browser";
-import { PROVIDERS, type SiteProvider } from "@/lib/providers";
+import { type BrowserTab, navigateToUrl, openTab } from "@/lib/browser";
+import {
+  isOnExpectedPage,
+  PROVIDERS,
+  type SiteProvider,
+} from "@/lib/providers";
 import {
   DEFAULT_ACCOUNT,
   type ExtensionConfig,
@@ -111,8 +115,14 @@ export function SyncView({
     return <OtherSiteView config={config} onOpenSettings={onOpenSettings} />;
   }
 
+  const onExpectedPage = isOnExpectedPage(activeProvider, activeTab?.url);
+  const needsPrivateWindow = Boolean(
+    activeProvider.requirePrivateWindow && !activeTab?.incognito
+  );
+  const canSync = onExpectedPage && !needsPrivateWindow;
+
   async function handleSync() {
-    if (!activeProvider || !providerConfig) {
+    if (!activeProvider || !providerConfig || !canSync) {
       return;
     }
     setState({ kind: "syncing" });
@@ -122,6 +132,9 @@ export function SyncView({
         config: providerConfig,
         account: selectedAccount,
         tabId: activeTab?.id,
+        tabUrl: activeTab?.url,
+        cookieStoreId: activeTab?.cookieStoreId,
+        incognito: activeTab?.incognito,
       });
       const updated = await rememberLastAccount(
         config,
@@ -164,13 +177,26 @@ export function SyncView({
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {activeProvider.requirePrivateWindowWarning &&
-          !activeTab?.incognito && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{activeProvider.requirePrivateWindowWarning}</span>
-            </div>
-          )}
+        {needsPrivateWindow && activeProvider.requirePrivateWindowWarning && (
+          <WarningBanner message={activeProvider.requirePrivateWindowWarning} />
+        )}
+
+        {!onExpectedPage && (
+          <WarningBanner message={activeProvider.pageRequirementReason}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full"
+              onClick={() =>
+                void navigateToUrl(activeProvider.ordersUrl, activeTab?.id)
+              }
+            >
+              Open {activeProvider.name} Orders
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Button>
+          </WarningBanner>
+        )}
 
         {configured ? (
           <>
@@ -183,7 +209,7 @@ export function SyncView({
 
             <Button
               className="w-full"
-              disabled={state.kind === "syncing"}
+              disabled={!canSync || state.kind === "syncing"}
               onClick={handleSync}
             >
               {state.kind === "syncing" ? (
@@ -212,6 +238,24 @@ export function SyncView({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function WarningBanner({
+  message,
+  children,
+}: {
+  message: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+      <div className="flex items-start gap-2">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <span>{message}</span>
+      </div>
+      {children}
+    </div>
   );
 }
 

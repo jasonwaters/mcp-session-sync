@@ -3,7 +3,7 @@ import {
   getCookiesForDomain,
   readLocalStorageFromTab,
 } from "./browser";
-import type { SiteProvider } from "./providers";
+import { isOnExpectedPage, type SiteProvider } from "./providers";
 import { normalizeEndpointUrl, type ProviderConfig } from "./storage";
 
 export interface SyncResult {
@@ -15,7 +15,7 @@ export interface SyncResult {
 
 export interface SyncDependencies {
   fetchFn?: typeof fetch;
-  getCookies?: (domain: string) => Promise<BrowserCookie[]>;
+  getCookies?: (domain: string, storeId?: string) => Promise<BrowserCookie[]>;
   readLocalStorage?: (tabId: number) => Promise<Record<string, string>>;
   userAgent?: string;
 }
@@ -25,15 +25,54 @@ export interface SyncRequest {
   config: ProviderConfig;
   account: string;
   tabId?: number;
+  tabUrl?: string;
+  cookieStoreId?: string;
+  incognito?: boolean;
+}
+
+const APEX_DOMAIN_PRIORITY = 3;
+const WWW_DOMAIN_PRIORITY = 2;
+const SUBDOMAIN_PRIORITY = 1;
+const UNRELATED_DOMAIN_PRIORITY = 0;
+
+function cookieDomainPriority(
+  cookieDomain: string | undefined,
+  targetDomain?: string
+): number {
+  if (!cookieDomain || !targetDomain) {
+    return UNRELATED_DOMAIN_PRIORITY;
+  }
+  const normalized = cookieDomain.toLowerCase().replace(/^\./, "");
+  const target = targetDomain.toLowerCase().replace(/^\./, "");
+  if (normalized === target) {
+    return APEX_DOMAIN_PRIORITY;
+  }
+  if (normalized === `www.${target}`) {
+    return WWW_DOMAIN_PRIORITY;
+  }
+  if (normalized.endsWith(`.${target}`)) {
+    return SUBDOMAIN_PRIORITY;
+  }
+  return UNRELATED_DOMAIN_PRIORITY;
 }
 
 export function buildCookieMap(
-  cookies: BrowserCookie[]
+  cookies: BrowserCookie[],
+  cookieDomain?: string
 ): Record<string, string> {
   const result: Record<string, string> = {};
+  const priorities: Record<string, number> = {};
   for (const cookie of cookies) {
-    if (cookie.name && cookie.value !== undefined) {
+    if (!cookie.name || cookie.value === undefined) {
+      continue;
+    }
+    const priority = cookieDomainPriority(cookie.domain, cookieDomain);
+    if (
+      priorities[cookie.name] === undefined ||
+      priority >= priorities[cookie.name]
+    ) {
       result[cookie.name] = cookie.value;
+      priorities[cookie.name] = priority;
     }
   }
   return result;
@@ -97,6 +136,27 @@ export async function fetchServerAccounts(
   return names;
 }
 
+function validateSyncRequest(req: SyncRequest): void {
+  if (!req.config.endpointUrl || !req.config.uploadToken) {
+    throw new Error(
+      `${req.provider.name} is not configured yet. Open Settings to add its URL and secret.`
+    );
+  }
+
+  if (req.tabUrl !== undefined && !isOnExpectedPage(req.provider, req.tabUrl)) {
+    throw new Error(
+      `Open ${req.provider.name} Orders (${req.provider.ordersUrl}) before syncing. ${req.provider.pageRequirementReason}`
+    );
+  }
+
+  if (req.provider.requirePrivateWindow && req.incognito !== true) {
+    throw new Error(
+      req.provider.requirePrivateWindowWarning ??
+        `${req.provider.name} must be synced from a Private/Incognito window.`
+    );
+  }
+}
+
 export async function syncSession(
   req: SyncRequest,
   deps: SyncDependencies = {}
@@ -106,11 +166,7 @@ export async function syncSession(
   const readStorage = deps.readLocalStorage ?? readLocalStorageFromTab;
   const userAgent = deps.userAgent ?? globalThis.navigator?.userAgent ?? "";
 
-  if (!req.config.endpointUrl || !req.config.uploadToken) {
-    throw new Error(
-      `${req.provider.name} is not configured yet. Open Settings to add its URL and secret.`
-    );
-  }
+  validateSyncRequest(req);
 
   const body = await buildUploadPayload(req, {
     getCookies,
@@ -151,7 +207,7 @@ export async function syncSession(
 async function buildUploadPayload(
   req: SyncRequest,
   io: {
-    getCookies: (domain: string) => Promise<BrowserCookie[]>;
+    getCookies: (domain: string, storeId?: string) => Promise<BrowserCookie[]>;
     readStorage: (tabId: number) => Promise<Record<string, string>>;
     userAgent: string;
   }
@@ -170,8 +226,11 @@ async function buildUploadPayload(
     };
   }
 
-  const rawCookies = await io.getCookies(req.provider.cookieDomain);
-  const cookies = buildCookieMap(rawCookies);
+  const rawCookies = await io.getCookies(
+    req.provider.cookieDomain,
+    req.cookieStoreId
+  );
+  const cookies = buildCookieMap(rawCookies, req.provider.cookieDomain);
   for (const required of req.provider.requiredCookies ?? []) {
     if (!cookies[required]) {
       throw new Error(

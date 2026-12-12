@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SyncView } from "./SyncView";
+import * as browserMod from "@/lib/browser";
 import { getProvider } from "@/lib/providers";
 import * as storageMod from "@/lib/storage";
 import * as syncMod from "@/lib/sync";
@@ -70,7 +71,14 @@ describe("SyncView", () => {
     expect(screen.getByText("Costco")).toBeTruthy();
   });
 
-  it("warns when syncing Target outside a private window", () => {
+  it("warns and disables sync when syncing Target outside a private window", () => {
+    const cfg = storageMod.defaultExtensionConfig();
+    cfg.providers.target = {
+      endpointUrl: "https://target-mcp.example.com",
+      uploadToken: "secret",
+    };
+    vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue(["jason"]);
+
     render(
       <SyncView
         activeProvider={getProvider("target")}
@@ -79,12 +87,47 @@ describe("SyncView", () => {
           url: "https://www.target.com/orders",
           incognito: false,
         }}
-        config={storageMod.defaultExtensionConfig()}
+        config={cfg}
         onConfigUpdated={vi.fn()}
         onOpenSettings={vi.fn()}
       />
     );
 
     expect(screen.getByText(/Private\/Incognito window/i)).toBeTruthy();
+    const syncBtn = screen.getByRole("button", { name: /Sync Target/i });
+    expect(syncBtn.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("blocks syncing on Amazon homepage and directs user to Amazon Orders", async () => {
+    const user = userEvent.setup();
+    const cfg = storageMod.defaultExtensionConfig();
+    cfg.providers.amazon = {
+      endpointUrl: "https://amazon-mcp.example.com",
+      uploadToken: "secret",
+    };
+    vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue(["jason"]);
+    const navSpy = vi
+      .spyOn(browserMod, "navigateToUrl")
+      .mockResolvedValue(undefined);
+
+    render(
+      <SyncView
+        activeProvider={getProvider("amazon")}
+        activeTab={{ id: 7, url: "https://www.amazon.com/" }}
+        config={cfg}
+        onConfigUpdated={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+
+    const syncBtn = screen.getByRole("button", { name: /Sync Amazon/i });
+    expect(syncBtn.hasAttribute("disabled")).toBe(true);
+
+    const openBtn = screen.getByRole("button", { name: /Open Amazon Orders/i });
+    await user.click(openBtn);
+    expect(navSpy).toHaveBeenCalledWith(
+      "https://www.amazon.com/your-orders/orders",
+      7
+    );
   });
 });
