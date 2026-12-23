@@ -4,13 +4,31 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/release.yml"
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
   workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump (auto, patch, minor, major)"
+        required: false
+        default: "auto"
 
 permissions:
   contents: write
+
+concurrency:
+  group: extension-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -18,6 +36,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,16 +54,30 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Determine release version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            CREATE_TAG="false"
+          else
+            BUMP="${{ inputs.bump || 'auto' }}"
+            TAG="$(node scripts/next-version.mjs "$BUMP")"
+            CREATE_TAG="true"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "create_tag=${CREATE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${TAG} (create_tag=${CREATE_TAG})"
+
       - name: Build and package Chrome & Firefox extensions
         env:
-          EXTENSION_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          EXTENSION_VERSION: ${{ steps.version.outputs.tag }}
         run: npm run zip
 
       - name: Lint Firefox extension with Mozilla addons-linter
         run: npm run lint:firefox
 
       - name: Sign unlisted Firefox extension via Mozilla AMO (when secrets are set)
-        if: startsWith(github.ref, 'refs/tags/v')
         # Mozilla AMO may hold unlisted submissions in Awaiting Review past web-ext's poll timeout;
         # keep going so the GitHub Release still publishes the Chrome and Firefox .zip packages.
         continue-on-error: true
@@ -73,12 +107,20 @@ jobs:
             dist/signed/*.xpi
           if-no-files-found: error
 
+      - name: Create and push git tag
+        if: steps.version.outputs.create_tag == 'true'
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "$TAG"
+
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ steps.version.outputs.tag }}"
           PRERELEASE_FLAG=""
           if [[ "$TAG" == *-* ]]; then
             PRERELEASE_FLAG="--prerelease"
@@ -95,7 +137,7 @@ jobs:
             $PRERELEASE_FLAG
 
       - name: Update Firefox updates.json feed
-        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        if: "!contains(steps.version.outputs.tag, '-')"
         run: |
           shopt -s nullglob
           SIGNED_XPIS=(dist/signed/*.xpi)
@@ -104,7 +146,7 @@ jobs:
             exit 0
           fi
           XPI_NAME="$(basename "${SIGNED_XPIS[0]}")"
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ steps.version.outputs.tag }}"
           export VERSION="${TAG#v}"
           export UPDATE_LINK="https://github.com/${{ github.repository }}/releases/download/${TAG}/${XPI_NAME}"
 
