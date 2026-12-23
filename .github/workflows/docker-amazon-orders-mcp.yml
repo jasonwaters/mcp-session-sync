@@ -1,0 +1,75 @@
+name: Build & Publish amazon-orders-mcp Wrapper
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "wrappers/amazon-orders-mcp/**"
+      - ".github/workflows/docker-amazon-orders-mcp.yml"
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Upstream alexdlaird/amazon-orders-mcp Docker Hub tag"
+        required: false
+        default: "3.0.5"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/amazon-orders-mcp-session-sync
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build test image and run unit tests
+        run: |
+          UPSTREAM_TAG="${{ inputs.upstream_tag || '3.0.5' }}"
+          docker build \
+            --build-arg UPSTREAM_TAG="$UPSTREAM_TAG" \
+            -t amazon-orders-mcp-session-sync:test \
+            wrappers/amazon-orders-mcp
+          docker run --rm --user 0:0 \
+            -v "$PWD/wrappers/amazon-orders-mcp/test_server.py:/app/test_server.py:ro" \
+            --entrypoint sh \
+            amazon-orders-mcp-session-sync:test \
+            -c "pip install --no-cache-dir -q responses && PYTHONPATH=/app python -m unittest /app/test_server.py -v"
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: wrappers/amazon-orders-mcp
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            UPSTREAM_TAG=${{ inputs.upstream_tag || '3.0.5' }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.upstream_tag || '3.0.5' }}
