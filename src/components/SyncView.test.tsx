@@ -98,17 +98,13 @@ describe("SyncView", () => {
     expect(syncBtn.hasAttribute("disabled")).toBe(true);
   });
 
-  it("blocks syncing on Amazon homepage and directs user to Amazon Orders", async () => {
-    const user = userEvent.setup();
+  it("blocks syncing on Amazon homepage with an Open Amazon Orders prompt", () => {
     const cfg = storageMod.defaultExtensionConfig();
     cfg.providers.amazon = {
       endpointUrl: "https://amazon-mcp.example.com",
       uploadToken: "secret",
     };
     vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue(["jason"]);
-    const navSpy = vi
-      .spyOn(browserMod, "navigateToUrl")
-      .mockResolvedValue(undefined);
 
     render(
       <SyncView
@@ -122,12 +118,95 @@ describe("SyncView", () => {
 
     const syncBtn = screen.getByRole("button", { name: /Sync Amazon/i });
     expect(syncBtn.hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getByRole("button", { name: /Open Amazon Orders/i })
+    ).toBeTruthy();
+  });
 
-    const openBtn = screen.getByRole("button", { name: /Open Amazon Orders/i });
-    await user.click(openBtn);
+  it("navigates to Amazon Orders, dismisses the warning, and enables syncing", async () => {
+    const user = userEvent.setup();
+    const cfg = storageMod.defaultExtensionConfig();
+    cfg.providers.amazon = {
+      endpointUrl: "https://amazon-mcp.example.com",
+      uploadToken: "secret",
+    };
+    vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue(["jason"]);
+    const navSpy = vi
+      .spyOn(browserMod, "navigateToUrl")
+      .mockResolvedValue(undefined);
+    const syncSpy = vi.spyOn(syncMod, "syncSession").mockResolvedValue({
+      account: "jason",
+      cookieCount: 12,
+      verified: true,
+    });
+    vi.spyOn(storageMod, "rememberLastAccount").mockResolvedValue(cfg);
+
+    render(
+      <SyncView
+        activeProvider={getProvider("amazon")}
+        activeTab={{ id: 7, url: "https://www.amazon.com/" }}
+        config={cfg}
+        onConfigUpdated={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Open Amazon Orders/i })
+    );
+
     expect(navSpy).toHaveBeenCalledWith(
       "https://www.amazon.com/your-orders/orders",
       7
     );
+    expect(
+      screen.queryByRole("button", { name: /Open Amazon Orders/i })
+    ).toBeNull();
+    const syncBtn = screen.getByRole("button", { name: /Sync Amazon/i });
+    expect(syncBtn.hasAttribute("disabled")).toBe(false);
+
+    await user.click(syncBtn);
+    expect(syncSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tabUrl: "https://www.amazon.com/your-orders/orders",
+      })
+    );
+  });
+
+  it("keeps the warning and surfaces an error if opening Amazon Orders fails", async () => {
+    const user = userEvent.setup();
+    const cfg = storageMod.defaultExtensionConfig();
+    cfg.providers.amazon = {
+      endpointUrl: "https://amazon-mcp.example.com",
+      uploadToken: "secret",
+    };
+    vi.spyOn(syncMod, "fetchServerAccounts").mockResolvedValue(["jason"]);
+    vi.spyOn(browserMod, "navigateToUrl").mockRejectedValue(
+      new Error("Tab closed")
+    );
+
+    render(
+      <SyncView
+        activeProvider={getProvider("amazon")}
+        activeTab={{ id: 7, url: "https://www.amazon.com/" }}
+        config={cfg}
+        onConfigUpdated={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Open Amazon Orders/i })
+    );
+
+    expect(await screen.findByText(/Tab closed/i)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Open Amazon Orders/i })
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: /Sync Amazon/i })
+        .hasAttribute("disabled")
+    ).toBe(true);
   });
 });

@@ -67,7 +67,12 @@ export function SyncView({
   const [selectedAccount, setSelectedAccount] = useState<string>(
     providerConfig?.lastAccount ?? DEFAULT_ACCOUNT
   );
+  const [navigatedUrl, setNavigatedUrl] = useState<string | null>(null);
   const [state, setState] = useState<SyncState>({ kind: "idle" });
+
+  useEffect(() => {
+    setNavigatedUrl(null);
+  }, [activeTab?.id, activeTab?.url]);
 
   useEffect(() => {
     if (!activeProvider || !providerConfig || !configured) {
@@ -115,11 +120,28 @@ export function SyncView({
     return <OtherSiteView config={config} onOpenSettings={onOpenSettings} />;
   }
 
-  const onExpectedPage = isOnExpectedPage(activeProvider, activeTab?.url);
+  const effectiveTabUrl = navigatedUrl ?? activeTab?.url;
+  const onExpectedPage = isOnExpectedPage(activeProvider, effectiveTabUrl);
   const needsPrivateWindow = Boolean(
     activeProvider.requirePrivateWindow && !activeTab?.incognito
   );
   const canSync = onExpectedPage && !needsPrivateWindow;
+
+  async function handleOpenOrders() {
+    if (!activeProvider) {
+      return;
+    }
+    try {
+      await navigateToUrl(activeProvider.ordersUrl, activeTab?.id);
+      setNavigatedUrl(activeProvider.ordersUrl);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : `Failed to open ${activeProvider.name} Orders`;
+      setState({ kind: "error", message });
+    }
+  }
 
   async function handleSync() {
     if (!activeProvider || !providerConfig || !canSync) {
@@ -132,7 +154,7 @@ export function SyncView({
         config: providerConfig,
         account: selectedAccount,
         tabId: activeTab?.id,
-        tabUrl: activeTab?.url,
+        tabUrl: effectiveTabUrl,
         cookieStoreId: activeTab?.cookieStoreId,
         incognito: activeTab?.incognito,
       });
@@ -188,9 +210,7 @@ export function SyncView({
               size="sm"
               variant="outline"
               className="w-full"
-              onClick={() =>
-                void navigateToUrl(activeProvider.ordersUrl, activeTab?.id)
-              }
+              onClick={() => void handleOpenOrders()}
             >
               Open {activeProvider.name} Orders
               <ExternalLink className="h-3.5 w-3.5" />
